@@ -1,0 +1,56 @@
+add_executable(poor_bitpool_tests poor_bitpool_tests.c)
+target_link_libraries(poor_bitpool_tests poor_base)
+target_compile_options(poor_bitpool_tests PRIVATE -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wundef -Werror -pedantic-errors -UNDEBUG)
+
+foreach(test IN ITEMS bitpool_level_test bitpool_zeroed_test bitpool_small_test bitpool_word_test bitpool_wide_test
+        bitpool_full_test bitpool_deep_test bitpool_edge_test bitpool_max_test bitpool_random_small_test
+        bitpool_random_wide_test bitpool_random_deep_test bitpool_ref_test bitpool_init_test bitpool_poison_test
+        bitpool_const_test bitpool_array_slots_test bitpool_layout_test bitpool_single_eval_test bitpool_shadow_test)
+    add_test(NAME ${test} COMMAND poor_bitpool_tests ${test})
+endforeach()
+
+foreach(test IN ITEMS bitpool_use_after_free_test bitpool_use_unallocated_test)
+    add_test(NAME ${test} COMMAND poor_bitpool_tests ${test})
+    set_tests_properties(${test} PROPERTIES PASS_REGULAR_EXPRESSION "use-after-poison" SKIP_RETURN_CODE 77)
+endforeach()
+
+# Fortified functions check bounds only when optimizing
+foreach(level IN ITEMS 2 3)
+    add_executable(poor_bitpool_fortify${level}_tests poor_bitpool_fortify_tests.c)
+    target_link_libraries(poor_bitpool_fortify${level}_tests poor_base)
+    target_compile_options(poor_bitpool_fortify${level}_tests PRIVATE -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=${level}
+        -Wall -Wextra -Wshadow -Wconversion -Wsign-conversion -Wundef -Werror -pedantic-errors -UNDEBUG)
+    foreach(test IN ITEMS local static heap picked)
+        add_test(NAME bitpool_fortify${level}_${test}_test COMMAND poor_bitpool_fortify${level}_tests bitpool_fortify_${test}_test)
+    endforeach()
+endforeach()
+
+function(bitpool_compile_test case regex)
+    add_library(poor_bitpool_compile_${case} OBJECT EXCLUDE_FROM_ALL poor_bitpool_compile_${case}.c)
+    target_link_libraries(poor_bitpool_compile_${case} poor_base)
+    add_test(NAME poor_bitpool_compile_${case} COMMAND ${CMAKE_COMMAND} --build . --target poor_bitpool_compile_${case} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+    set_tests_properties(poor_bitpool_compile_${case} PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
+endfunction()
+
+bitpool_compile_test(count_zero "bitpool count \\(0\\) must be an integer constant from 1 to POOR_BITPOOL_MAX_SLOTS")
+bitpool_compile_test(count_negative "bitpool count \\(-1\\) must be an integer constant from 1 to POOR_BITPOOL_MAX_SLOTS")
+bitpool_compile_test(count_too_big "bitpool count \\(POOR_BITPOOL_MAX_SLOTS \\+ 1\\) must be an integer constant from 1 to POOR_BITPOOL_MAX_SLOTS")
+bitpool_compile_test(count_not_constant "bitpool count \\(jobs\\) must be an integer constant from 1 to POOR_BITPOOL_MAX_SLOTS")
+bitpool_compile_test(count_float "bitpool count \\(4\\.0\\) must be an integer constant from 1 to POOR_BITPOOL_MAX_SLOTS")
+bitpool_compile_test(wrong_pool "bitpool \\(pool\\) must be an unqualified job_pool")
+bitpool_compile_test(const_pool_member "bitpool \\(pool\\) must be an unqualified job_pool")
+bitpool_compile_test(pointer_slots "slots \\(jobs\\) must be an array of unqualified items")
+bitpool_compile_test(const_slots "slots \\(jobs\\) must be an array of unqualified items")
+bitpool_compile_test(const_array_slots "slots \\(jobs\\) must be an array of unqualified items")
+bitpool_compile_test(too_few_slots "slots \\(jobs\\) must have as many items as job_pool tracks")
+bitpool_compile_test(too_many_slots "slots \\(jobs\\) must have as many items as job_pool tracks")
+bitpool_compile_test(conflicting_slots "redefinition of struct or union [^ ]*struct h_bitpool_meta_job_pool|h_bitpool_meta_job_pool.* has incompatible definitions")
+bitpool_compile_test(conflicting_type "conflicting types for [^ ]*h_bitpool_slots_job_pool|typedef redefinition with different types")
+bitpool_compile_test(no_attach "(invalid use of undefined|incomplete definition of) type [^ ]*struct h_bitpool_meta_job_pool")
+bitpool_compile_test(init_const_pool "bitpool \\(&w.pool\\) is const")
+bitpool_compile_test(destroy_const_pool "bitpool \\(&w.pool\\) is const")
+bitpool_compile_test(alloc_const_pool "type [^ ]*struct h_bitpool_is_const \\*")
+bitpool_compile_test(free_const_pool "bitpool \\(&w.pool\\) is const")
+bitpool_compile_test(free_const_slot "slot \\(job\\) is const")
+bitpool_compile_test(free_wrong_type "slot \\(&w.other\\) must point to a slot of the bitpool")
+bitpool_compile_test(ref_index_wrong_type "invalid operands to binary -|not pointers to compatible types")
